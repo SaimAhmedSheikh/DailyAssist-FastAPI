@@ -33,17 +33,7 @@ class Settings:
     DEEPSEEK_API_KEY=os.getenv("DEEPSEEK_API_KEY", "")
     DEEPSEEK_BASE_URL=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")   
     LLM_MODEL: str = os.getenv("LLM_MODEL", "deepseek-v4-flash")  # or claude-opus
-    
-    # Notifications
-    NOTIFICATION_PROVIDER: str = os.getenv("NOTIFICATION_PROVIDER", "onesignal")  # onesignal or fcm
-    ONESIGNAL_API_KEY: str = os.getenv("ONESIGNAL_API_KEY", "")
-    ONESIGNAL_APP_ID: str = os.getenv("ONESIGNAL_APP_ID", "")
-    FCM_SERVICE_ACCOUNT_JSON: str = os.getenv("FCM_SERVICE_ACCOUNT_JSON", "")
-    
-    # Scheduler
-    SCHEDULER_TIMEZONE: str = os.getenv("TIMEZONE", "Asia/Karachi")
-    SCHEDULER_CHECK_TIME: str = os.getenv("SCHEDULER_CHECK_TIME", "09:00")  # 9 AM
-    
+        
     # CORS
     ALLOWED_ORIGINS: List[str] = [
         "http://localhost:3000",
@@ -95,14 +85,14 @@ class Settings:
     MAX_UPLOAD_SIZE: int = 10 * 1024 * 1024  # 10MB
     
     # Email (optional - for expense reminders via email)
-    SMTP_SERVER: str = os.getenv("SMTP_SERVER", "")
-    SMTP_PORT: int = int(os.getenv("SMTP_PORT", 587))
-    SMTP_USER: str = os.getenv("SMTP_USER", "")
-    SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
+    # SMTP_SERVER: str = os.getenv("SMTP_SERVER", "")
+    # SMTP_PORT: int = int(os.getenv("SMTP_PORT", 587))
+    # SMTP_USER: str = os.getenv("SMTP_USER", "")
+    # SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
     
     # Redis (for caching)
-    REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-    REDIS_ENABLED: bool = os.getenv("REDIS_ENABLED", "False") == "True"
+    # REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    # REDIS_ENABLED: bool = os.getenv("REDIS_ENABLED", "False") == "True"
 
 settings = Settings()
 
