@@ -1,8 +1,9 @@
 # routers/sessions.py - API endpoints for expense sessions and questions
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
 from typing import List, Optional
+from sqlalchemy.orm import Session
+from sqlalchemy import select
 from datetime import date,timezone
 from pydantic import BaseModel
 from datetime import datetime, date, timezone
@@ -26,7 +27,6 @@ class QuestionResponse(BaseModel):
     question_text: str
     amount: float
     category: str
-    expense_type: str
     question_order: int
     is_answered: bool
     user_answer: Optional[bool]
@@ -64,7 +64,7 @@ class AnswerQuestionRequest(BaseModel):
 
 # ==================== Routes ====================
 
-@router.post("/qa-yes-no")
+@router.post("/pending-expenses")
 async def create_session(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -121,7 +121,6 @@ async def get_session(
                 "question_text": q.question_text,
                 "amount": q.amount,
                 "category": q.category,
-                "expense_type": q.expense_type,
                 "question_order": q.question_order,
                 "is_answered": q.is_answered,
                 "user_answer": q.user_answer
@@ -140,9 +139,7 @@ async def start_session(
     """
     Mark session as started (when user opens it)
     """
-    
-    from datetime import datetime
-    
+        
     session = db.query(ExpenseSession).filter(
         ExpenseSession.id == session_id,
         ExpenseSession.user_id == current_user.id
@@ -151,8 +148,9 @@ async def start_session(
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     
-    session.started_at = datetime.now(timezone.utc)
-    db.commit()
+    db.query(ExpenseSession).filter(ExpenseSession.id == session_id).update(
+        {ExpenseSession.started_at: datetime.now(timezone.utc)}
+    )
     
     return {"status": "started", "session_id": session_id}
 
@@ -186,6 +184,7 @@ async def answer_question(
             question_id=parsed_answer["question_id"],
             answer=parsed_answer["answer"],
             amount_paid=parsed_answer["amount_paid"],
+            paid_date=parsed_answer["paid_date"],
             notes=parsed_answer["notes"]
         )
         results.append(result)
@@ -193,13 +192,10 @@ async def answer_question(
     # Update session
     session = db.query(ExpenseSession).filter(
         ExpenseSession.id == session_id
-    ).first()
-
-    if session:
-        session.status = "completed"
-        session.completed_at = datetime.now(timezone.utc)
-            
-    db.commit()
+    ).update({
+        ExpenseSession.status: ExpenseSessionStatus.COMPLETED,
+        ExpenseSession.completed_at: datetime.now(timezone.utc)
+    })
 
     return {
         "session_id": session_id,
@@ -217,11 +213,17 @@ async def get_session_progress(
     """
     Get current session progress
     """
-    
-    session = db.query(ExpenseSession).filter(
-        ExpenseSession.id == session_id,
-        ExpenseSession.user_id == current_user.id
-    ).first()
+
+    result = db.execute(
+        select(ExpenseSession)
+        .where(
+            ExpenseSession.id == session_id,
+            ExpenseSession.user_id == current_user.id
+        )
+        .order_by(ExpenseSession.created_at.desc())
+        .limit(1)
+        )
+    session = result.scalar_one_or_none()
     
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -281,7 +283,6 @@ async def get_session_questions(
                 "question_text": q.question_text,
                 "amount": q.amount,
                 "category": q.category,
-                "expense_type": q.expense_type,
                 "is_answered": q.is_answered,
                 "user_answer": q.user_answer,
                 "answer_notes": q.answer_notes

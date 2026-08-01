@@ -7,8 +7,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 import jwt
 from jwt import InvalidTokenError
-from passlib.context import CryptContext
 from pydantic import BaseModel, EmailStr
+import bcrypt
 
 from database import get_db
 from config import settings
@@ -18,9 +18,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
-
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # OAuth2 scheme
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login")
@@ -61,13 +58,17 @@ class UserResponse(BaseModel):
         from_attributes = True
 
 # Helper functions
-def hash_password(password: str) -> str:
-    """Hash password using bcrypt"""
-    return pwd_context.hash(password)
+import bcrypt
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify password against hash"""
-    return pwd_context.verify(plain_password, hashed_password)
+def hash_password(password: str) -> str:
+    pw_bytes = password.encode("utf-8")[:72]
+    hashed = bcrypt.hashpw(pw_bytes, bcrypt.gensalt())
+    return hashed.decode("utf-8")  # bytes -> str for DB storage
+
+def verify_password(password: str, hashed_password: str) -> bool:
+    pw_bytes = password.encode("utf-8")[:72]
+    hashed_bytes = hashed_password.encode("utf-8")  # str from DB -> bytes for bcrypt
+    return bcrypt.checkpw(pw_bytes, hashed_bytes)
 
 def create_access_token(
     data: dict,

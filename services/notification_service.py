@@ -2,9 +2,12 @@ import httpx
 from typing import Any, Optional
 import firebase_admin
 from firebase_admin import credentials, messaging
-
+import os
+import json
 # Initialize once at app startup
 cred = credentials.Certificate("secrets/serviceAccountKey.json")
+# cred_json = json.loads(os.getenv("FIREBASE_CREDENTIALS_JSON") or '{}')
+# firebase_admin.initialize_app(credentials.Certificate(cred_json))
 firebase_admin.initialize_app(cred)
 
 

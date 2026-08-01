@@ -23,15 +23,15 @@ import tempfile
 from datetime import datetime, date, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Optional, TypedDict
+from typing import Any, Optional, TypedDict, Sequence
 
 from fastapi import UploadFile
 
 from config import settings
 from database import SessionLocal
-from models.models import Expense, RecurringExpense, ScheduledExpense
-from services.agents.expense_collector import ExpenseCollector, get_expense_collector_agent
-
+from models.models import Expense
+from services.agents.expense_collector import ExpenseCollector, ExpenseData as CollectorExpenseData, ExpenseWithBudget, get_expense_collector_agent
+from utils.next_due_date import next_due_date as calculate_next_due_date
 try:
     from langchain_openai import ChatOpenAI
     from pydantic import SecretStr
@@ -61,22 +61,34 @@ class Frequency(str, Enum):
     MONTHLY = "monthly"
     YEARLY = "yearly"
 
+class ExpenseData(TypedDict, total=False):
+    title: Optional[str]
+    amount: Optional[float]
+    category: Optional[str]
+    is_recurring: Optional[bool]
+    frequency: Optional[str]
+    frequency_day: Optional[int]
+    is_fixed_amount: Optional[bool]
+    due_date: Optional[str]
+    budget_amount: Optional[float]
+    budget_frequency: Optional[str]
+    notes: Optional[str]
+class Question(TypedDict):
+    field: str
+    question: str
+class Answer(TypedDict):
+    field: str
+    question: str
+    answer: str
 
 class GraphState(TypedDict, total=False):
     user_id: str
     raw_text: Optional[str]
-    title: Optional[str]     
-    amount: Optional[float]
-    category: Optional[str]
-    budget: Optional[float]
-    budget_frequency: Optional[str]
-    expense_type: Optional[str]
-    frequency: Optional[str]
-    frequency_day: Optional[int]
-    start_date: Optional[str]
-    due_date: Optional[str]
-    notes: Optional[str]
+    expense_data: Optional[ExpenseData]
     missing_fields: Optional[list[str]]  # for validation
+    questions: Optional[list[Question]]  # for tracking which question was asked
+    answers: Optional[list[Answer]]  # for tracking user's answers
+    question_to_ask: Optional[Question]  # for tracking which question is being asked
     retries: int                     # guards against infinite reprompt loops
     last_bot_message: str            # what to show the user after this turn
     possible_answers: Optional[list[str]]  # for UI buttons, if any
@@ -112,6 +124,8 @@ follow_up_questions = [
     "Anything else to add to your expense tracker?",
 ]
 
+## ------------------ Node Functions ------------------- ##
+
 def greet_and_ask(state: GraphState) -> GraphState:
     flow_started = state.get("started", False)
     random_question = "Did you have any new expenses today?" 
@@ -130,15 +144,11 @@ def greet_and_ask(state: GraphState) -> GraphState:
             **state,
             "last_bot_message": random_question,
             "raw_text": None,  # reset for next turn
-            "title": None,  # reset for next turn     
-            "amount": None,  # reset for next turn
-            "category": None,  # reset for next turn
-            "expense_type": None,  # reset for next turn
-            "frequency": None,  # reset for next turn
-            "frequency_day": None,  # reset for next turn
-            "start_date": None,  # reset for next turn
-            "due_date": None,  # reset for next turn
-            "notes": None,  # reset for next turn
+            "expense_data": None,  # reset for next turn
+            "missing_fields": None,  # reset for next turn
+            "questions": None,  # reset for next turn
+            "answers": None,  # reset for next turn
+            "question_to_ask": None,  # reset for next turn
             "possible_answers": None,  # reset for next turn
             "retries": 0,
             "done": False,
@@ -166,233 +176,200 @@ async def extract_info(state: GraphState) -> GraphState:
     if not parsed:
         return {**state, "last_bot_message": "Error parsing user response. Plz try again."}
 
-    updatedGraphState: GraphState = {**state}
-    if parsed.title is not None and parsed.title.strip() != "":
-        updatedGraphState["title"] = parsed.title
-    if parsed.amount is not None and parsed.amount > 0.0:
-        updatedGraphState["amount"] = parsed.amount
-    if parsed.category is not None and parsed.category.strip() != "":
-        updatedGraphState["category"] = parsed.category
-    expense_type = parsed.expense_type
-    if expense_type is not None and expense_type.strip() != "":
-        updatedGraphState["expense_type"] = expense_type
-    if expense_type == 'recurring' and parsed.frequency is not None and parsed.frequency.strip() != "":
-        updatedGraphState["frequency"] = parsed.frequency
-    if expense_type == 'recurring' and parsed.frequency_day > 0:
-        updatedGraphState["frequency_day"] = parsed.frequency_day
-    if expense_type == 'scheduled' and parsed.due_date is not None and parsed.due_date.strip() != "":
-        updatedGraphState["due_date"] = parsed.due_date
-    if parsed.notes is not None and parsed.notes.strip() != "":
-        updatedGraphState["notes"] = parsed.notes
-    return updatedGraphState
+    return _populate_graph_state_from_parsed(state, parsed)
 
 def validate_information(state: GraphState) -> GraphState:
     """
     Validates the extracted information and identifies any missing fields.
     """
+    retries = state.get("retries", 0) or 0
+    if retries >= 1:
+        return {**state, "last_bot_message": "Too many retries. Let's start over.", "missing_fields": None}
+
     missing_fields = []
-    if not state.get("title"):
+    expense_data = state.get("expense_data", {}) or {}
+    title = expense_data.get("title") or ""
+    amount = expense_data.get("amount") or 0.0
+    is_recurring = expense_data.get("is_recurring")
+    is_fixed_amount = expense_data.get("is_fixed_amount")
+    frequency = expense_data.get("frequency")
+    frequency_day = expense_data.get("frequency_day")
+    if title.strip() == "":
         missing_fields.append("title")
-    if not state.get("amount"):
-        missing_fields.append("amount")
-    if not state.get("expense_type"):
-        missing_fields.append("expense_type")
-    
-    # Additional checks based on expense type
-    expense_type = state.get("expense_type")
-    if expense_type == 'recurring':
-        if not state.get("frequency"):
+    if is_recurring is None:
+        missing_fields.append("is_recurring")
+
+    if is_recurring and is_recurring is True:
+        if is_fixed_amount is None:
+            missing_fields.append("is_fixed_amount")
+        if is_fixed_amount is True and amount == 0.0:
+            missing_fields.append("amount")
+        if frequency is None or frequency.strip() == "":
             missing_fields.append("frequency")
-        if not state.get("frequency_day"):
+        if frequency_day is None or frequency_day <= 0:
             missing_fields.append("frequency_day")
-    elif expense_type == 'scheduled':
-        if not state.get("due_date"):
-            missing_fields.append("due_date")
     else:
-        category = state.get("category")
-        if category:
-            is_budget_set = check_for_budget(category)
-            if not is_budget_set:
-                missing_fields.append("budget")
-                missing_fields.append("budget_frequency")
+        if amount == 0.0:
+            missing_fields.append("amount")
+
+    category = expense_data.get("category")
+    if category:
+        is_budget_set = _check_for_budget(category)
+        if not is_budget_set:
+            missing_fields.append("budget_amount")
+            missing_fields.append("budget_frequency")
 
 
     return {**state, "missing_fields": missing_fields}
 
 def route_after_extraction(state: GraphState) -> str:
-    missing = state.get("missing_fields", []) or []
-    if missing and len(missing) == 0:
+    missing = state.get("missing_fields", []) or []    
+    missing_count = len(missing)
+    if missing_count == 0:
         return "save_to_db"
 
     for field in missing:
         if field == "title":
             return "give_up"  # title is essential, if missing, give up
-        elif field == "amount":
-            return "ask_amount"
-        elif field == "expense_type":
-            return "save_to_db"  # essential field, if missing, we can still save to db with default type
-        elif field == "frequency":
-            return "ask_frequency"
-        elif field == "frequency_day":
-            return "ask_frequency_day"
-        elif field == "due_date":
-            return "ask_due_date"
-        elif field == "budget":
-            return "ask_budget"
-        elif field == "budget_frequency":
-            return "ask_budget_frequency"
+        else:
+            return "generate_questions"  # for missing fields, generate questions
 
     return "save_to_db"
-    
-def ask_amount(state: GraphState) -> GraphState:
-    return {
-        **state,
-        "last_bot_message": "I couldn't catch the amount — how much was it?",
-    }
-async def receive_amount(state: GraphState) -> GraphState:
-    reply = interrupt({"prompt": state.get("last_bot_message", "")})
-    expense_collector = get_expense_collector_agent()
-    parsed_amount = await expense_collector.parse_amount(reply)
-    return {**state, "amount": parsed_amount}
 
-def ask_frequency(state: GraphState) -> GraphState:
-    return {"last_bot_message": "How often does it repeat?", "possible_answers": [value for value in settings.RECURRING_FREQUENCIES]}
-def receive_frequency(state: GraphState) -> GraphState:
-    reply = interrupt({"prompt": state.get("last_bot_message", "")})
-    normalized = reply.strip().lower()
-    for freq in settings.RECURRING_FREQUENCIES:
-        if freq in normalized:
-            return {**state,"frequency": freq}
-    return {**state,"frequency": 'monthly'}  # sensible default, avoids a dead end
+async def generate_questions(state: GraphState) -> GraphState:
+    """
+    Generates user-friendly questions for any missing fields.
+    """
+    missing_fields = state.get("missing_fields", []) or []
 
-def ask_frequency_day(state: GraphState) -> GraphState:
-    frequncy = state.get("frequency")
-    if frequncy is None:
-        raise ValueError("frequency is required to ask for frequency day")
-    if frequncy == 'weekly':
-        return {"last_bot_message": "On which day of the week does it repeat?", "possible_answers": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]}
-    return {"last_bot_message": "On which day of the month does it repeat?", "possible_answers": []}
-
-def receive_frequency_day(state: GraphState) -> GraphState:
-    reply = interrupt({"prompt": state.get("last_bot_message", "")})
-    normalized = reply.strip().lower()
-    for day in range(1, 30):
-        if str(day) in normalized:
-            return {**state, "frequency_day": day}
-    return {**state, "frequency_day": 1}  # sensible default, avoids a dead end
-
-
-def ask_due_date(state: GraphState) -> GraphState:
-    return {**state, "last_bot_message": "Plz let me know what's the due date of this expense?"}
-
-async def receive_due_date(state: GraphState) -> GraphState:
-    reply = interrupt({"prompt": state.get("last_bot_message", "")})
-        
     expense_collector = get_expense_collector_agent()
 
-    parsed = await expense_collector.parse_date(reply)
+    try:
+        questions = await expense_collector.generate_questions(missing_fields)
+        retries = state.get("retries", 0) or 0
+        return {**state, 
+                "last_bot_message": "New questions generated.", 
+                "questions": questions, 
+                "retries": retries + 1
+            }
+    except Exception as e:
+        return {**state, 
+                "last_bot_message": f"Error generating questions: {str(e)}",         
+                "retries": state.get("retries", 0) + 1
+}
 
-    if(not parsed or not re.match(r"\d{4}-\d{2}-\d{2}", parsed)):
-        raise ValueError(f"Invalid parsed date: {parsed}, expected YYYY-MM-DD")
-    return {**state, "due_date": parsed}
+def ask_question(state: GraphState) -> GraphState:
+    questions = state.get("questions", []) 
+    question = questions[0] if questions and len(questions) > 0 else None
+    field = question.get("field") if question else ""
+    possible_answers = []
+    if field == "expense_type":
+        possible_answers = [e.value for e in ExpenseType]
+    elif field == "frequency":
+        possible_answers = [f.value for f in Frequency]
+    elif field == "budget_frequency":
+        possible_answers = [f.value for f in Frequency]
 
-def check_for_budget(category: str) -> bool:
-    """
-    Checks if a budget is set for the given category.
-    Returns True if a budget exists, False otherwise.
-    """
-    from models.models import Budget
-    with SessionLocal() as db:
-        budget = db.query(Budget).filter(Budget.category == category).first()
-        return budget is not None
-
-def ask_budget(state: GraphState) -> GraphState:
     return {
         **state,
-        "last_bot_message": f"Would you like to set a budget for {state.get('category', 'this category')}? If yes, please specify the amount and period of this budget.",
+        "question_to_ask": question,
+        "last_bot_message": question.get("question") if question else "No question.",
+        "possible_answers": possible_answers,
     }
-async def receive_budget(state: GraphState) -> GraphState:
+
+async def receive_answer(state: GraphState) -> GraphState:
     reply = interrupt({"prompt": state.get("last_bot_message", "")})
-    from services.agents.budget_collector import get_budget_collector_agent
-    budget_collector = get_budget_collector_agent()
-    parsed_budget = await budget_collector.parse_budget(reply)
-    return {**state, "budget": parsed_budget.amount, "budget_frequency": parsed_budget.frequency}
+    questions = state.get("questions", [])
+    question = state.get("question_to_ask", {}) or None
+    if not question:
+        return {**state, "last_bot_message": "No question to answer."}
+    field = question.get("field", "")
+    answers = state.get("answers", []) or []
+    answers.append({"field": field, "question": question.get("question", ""), "answer": reply})
+    questions = questions[1:] if questions else None  # remove the answered question
+    return {**state, "questions": questions, "answers": answers, "question_to_ask": None, "last_bot_message": f"Received answer for {field}: {reply}"}
 
-def ask_budget_frequency(state: GraphState) -> GraphState:
-    return {"last_bot_message": "Set the period for this budget (Select one option)", "possible_answers": [value for value in settings.RECURRING_FREQUENCIES]}
+def are_all_questions_answered(state: GraphState) -> str:
+    questions = state.get("questions", []) or []
+    if len(questions) == 0:
+        return 'Yes'
+    else:
+        return 'No'
 
+async def parse_answers(state: GraphState) -> GraphState:
+    """
+    Parses answers for the previously generated questions.
+    """
+    expense_collector = get_expense_collector_agent()
 
-def receive_budget_frequency(state: GraphState) -> GraphState:
-    reply = interrupt({"prompt": state.get("last_bot_message", "")})
-    normalized = reply.strip().lower()
-    for freq in settings.RECURRING_FREQUENCIES:
-        if freq in normalized:
-            return {**state,"budget_frequency": freq}
-    return {**state,"budget_frequency": 'monthly'}  # sensible default, avoids a dead end
+    try:
+        answers = state.get("answers", []) or []
+        context = json.dumps(state.get("expense_data", {}) or {})
+
+        parsed = await expense_collector.parse_answers(answers, context)
+
+        print(f"# -------Parsed answers ------------")
+        print(parsed)
+        if not parsed:
+            return {**state, "last_bot_message": "Error parsing user response. Plz try again."}
+
+        return {**_populate_graph_state_from_parsed(state, parsed), "last_bot_message": "Parsed answers successfully."}
+
+    except Exception as e:
+        return {**state, "last_bot_message": f"Error parsing answers: {str(e)}"}
 
 def save_to_db(state: GraphState) -> GraphState:
     user_id = state.get("user_id")
-    amount = state.get("amount")
-    expense_type = state.get("expense_type")
+    expense_data = state.get("expense_data", {}) or {}
+    amount = expense_data.get("amount")
 
     if not user_id or amount is None:
         raise ValueError("user_id and amount are required to save an expense")
 
-    title = state.get("title")
-    category = state.get("category")
-    notes = state.get("notes") or ""
+    title = expense_data.get("title")
+    category = expense_data.get("category")
+    notes = expense_data.get("notes") or ""
+    is_recurring = expense_data.get("is_recurring") or False
+    is_fixed_amount = expense_data.get("is_fixed_amount") or True
+    frequency = expense_data.get("frequency")
+    frequency_day = expense_data.get("frequency_day")
+
+    # Validate frequency
+    next_due_date = None
+    if is_recurring and frequency and frequency.strip() != "" and frequency_day is not None:
+        next_due_date = calculate_next_due_date(
+            frequency,
+            frequency_day
+        )
+    else:
+        next_due_date = expense_data.get("due_date")
 
     with SessionLocal() as db:
-        if expense_type == 'recurring':
-            frequency = state.get("frequency") or ""
-            frequency_day=state.get("frequency_day", 1) or 1
-            recurring = RecurringExpense(
-                user_id=user_id,
-                title=title,
-                amount=amount,
-                category=category,
-                frequency=frequency,
-                frequency_day=frequency_day,
-                next_due_date=_next_run_from_frequency(frequency, frequency_day),
-                is_active=True,
-            )
-            db.add(recurring)
-        elif expense_type == 'scheduled':
-            due_date_value = state.get("due_date")
-            if isinstance(due_date_value, str):
-                due_date = date.fromisoformat(due_date_value)
-            else:
-                raise ValueError(f"Invalid due_date: {due_date_value}, expected YYYY-MM-DD string")
-            scheduled = ScheduledExpense(
-                user_id=user_id,
-                title=title,
-                amount=amount,
-                category=category,
-                due_date=due_date,
-                notes=notes,
-            )
-            db.add(scheduled)
-        else:
-            expense = Expense(
-                user_id=user_id,
-                title=title,
-                amount=amount,
-                category=category,
-                notes=notes,
-                paid_date=datetime.now(),
-            )
-            db.add(expense)
+        new_expense = Expense(
+            user_id=user_id,
+            title=title,
+            amount=amount,
+            category=category,
+            is_recurring=is_recurring,
+            is_fixed_amount=is_fixed_amount,
+            frequency=frequency,
+            frequency_day=frequency_day,
+            last_paid_date=None,
+            next_due_date=next_due_date,
+            notes=notes
+        )
+        db.add(new_expense)
 
-        ## Save budget if provided
-        budget = state.get("budget")
+        ## Save budget_amount if provided
+        budget_amount = state.get("budget_amount")
         budget_frequency = state.get("budget_frequency")
-        if budget is not None and budget_frequency is not None:
-            # Save budget to database
+        if budget_amount is not None and budget_frequency is not None:
+            # Save budget_amount to database
             from models.models import Budget
             budget_entry = Budget(
                 user_id=user_id,
                 category=category,
-                amount=budget,
+                amount=budget_amount,
                 frequency=budget_frequency,
             )
             db.add(budget_entry)
@@ -411,22 +388,42 @@ def give_up(state: GraphState) -> GraphState:
         "done": True,
     }
 
-def _next_run_from_frequency(frequency: str, frequency_day: int = 1) -> datetime:
-    from dateutil.relativedelta import relativedelta
-    now = datetime.now(timezone.utc)
-    if frequency not in ["daily", "weekly", "monthly", "yearly"]:
-        raise ValueError(f"Invalid frequency: {frequency}")
-    frequency_day = max(1, min(frequency_day, 28))  # constrain to valid day of month
-    print(f"Calculating next run for frequency: {frequency}, frequency_day: {frequency_day}, now: {now}")
-    if frequency == "weekly" and (frequency_day >= 1 and frequency_day <= 7):
-        return now + relativedelta(weeks=1, weekday=frequency_day-1)  # weekday=0 is Monday
-    elif frequency == "monthly" and (frequency_day >= 1 and frequency_day <= 28):
-        return now + relativedelta(months=1, day=frequency_day)
-    elif frequency == "yearly" and (frequency_day >= 1 and frequency_day <= 28):
-        return now + relativedelta(years=1, month=now.month, day=frequency_day)
-    elif frequency == "daily":
-        return now + relativedelta(days=1)
-    return now + relativedelta(days=1)  # fallback to daily if frequency is invalid
+## ------------------ helper functions ------------------- ##
+
+def _populate_graph_state_from_parsed(state: GraphState, parsed: CollectorExpenseData | ExpenseWithBudget) -> GraphState:
+    expense_data: ExpenseData = {}
+    expense_data["title"] = parsed.title if parsed.title is not None else ""
+    expense_data["amount"] = parsed.amount if parsed.amount is not None else 0.0
+    expense_data["category"] = parsed.category if parsed.category is not None else ""
+
+    is_recurring = parsed.is_recurring if parsed.is_recurring is not None else False
+    expense_data["is_recurring"] = is_recurring
+    
+    if is_recurring and parsed.frequency is not None and parsed.frequency.strip() != "":
+        expense_data["frequency"] = parsed.frequency
+    if is_recurring and parsed.frequency_day is not None and parsed.frequency_day > 0:
+        expense_data["frequency_day"] = parsed.frequency_day
+    if is_recurring and parsed.is_fixed_amount is not None:
+        expense_data["is_fixed_amount"] = parsed.is_fixed_amount
+    if parsed.due_date is not None and parsed.due_date.strip() != "":
+        expense_data["due_date"] = parsed.due_date
+    if parsed.notes is not None and parsed.notes.strip() != "":
+        expense_data["notes"] = parsed.notes
+    if isinstance(parsed, ExpenseWithBudget) and parsed.budget_amount is not None and parsed.budget_amount > 0.0:
+        expense_data["budget_amount"] = parsed.budget_amount
+    if isinstance(parsed, ExpenseWithBudget) and parsed.budget_frequency is not None and parsed.budget_frequency.strip() != "":
+        expense_data["budget_frequency"] = parsed.budget_frequency
+    return {**state, "expense_data": expense_data, "missing_fields": None, "questions": None, "answers": None, "question_to_ask": None, "last_bot_message": "Parsed expense data successfully."}
+
+def _check_for_budget(category: str) -> bool:
+    """
+    Checks if a budget_amount is set for the given category.
+    Returns True if a budget_amount exists, False otherwise.
+    """
+    from models.models import Budget
+    with SessionLocal() as db:
+        budget_amount = db.query(Budget).filter(Budget.category == category).first()
+        return budget_amount is not None
 
 # ---------------------------------------------------------------------------
 # 5. Build the graph
@@ -442,19 +439,10 @@ def build_graph(checkpointer):
     graph.add_node("receive_expense", receive_expense)
     graph.add_node("extract_info", extract_info)
     graph.add_node("validate_information", validate_information)
-    graph.add_node("ask_amount", ask_amount)
-    graph.add_node("receive_amount", receive_amount)
-    graph.add_node("ask_frequency", ask_frequency)
-    graph.add_node("receive_frequency", receive_frequency)
-    graph.add_node("ask_frequency_day", ask_frequency_day)
-    graph.add_node("receive_frequency_day", receive_frequency_day)
-    graph.add_node("ask_due_date", ask_due_date)
-    graph.add_node("ask_budget", ask_budget)
-    graph.add_node("receive_budget", receive_budget)
-    graph.add_node("ask_budget_frequency", ask_budget_frequency)
-    graph.add_node("receive_budget_frequency", receive_budget_frequency)
-
-    graph.add_node("receive_due_date", receive_due_date)
+    graph.add_node("generate_questions", generate_questions)
+    graph.add_node("ask_question", ask_question)
+    graph.add_node("receive_answer", receive_answer)
+    graph.add_node("parse_answers", parse_answers)
     graph.add_node("save_to_db", save_to_db)
     graph.add_node("give_up", give_up)
 
@@ -466,33 +454,23 @@ def build_graph(checkpointer):
     graph.add_conditional_edges(
         "validate_information",
         route_after_extraction,
-        {   "ask_amount": "ask_amount", 
-            "ask_frequency": "ask_frequency",
-            "ask_due_date": "ask_due_date",
-            "ask_budget": "ask_budget",
-            "ask_budget_frequency": "ask_budget_frequency",
+        {   "generate_questions": "generate_questions", 
             "save_to_db": "save_to_db",
             "give_up": "give_up"
         },
     )
 
     # missing amount -> reprompt -> loop back through receive_expense/extract_info
-    graph.add_edge("ask_amount", "receive_amount")
-    graph.add_edge("receive_amount", "validate_information")
-
-    graph.add_edge("ask_frequency", "receive_frequency")
-    graph.add_edge("receive_frequency", "ask_frequency_day")
-    graph.add_edge("ask_frequency_day", "receive_frequency_day")
-    graph.add_edge("receive_frequency_day", "validate_information")
-
-    graph.add_edge("ask_due_date", "receive_due_date")
-    graph.add_edge("receive_due_date", "validate_information")
-
-    graph.add_edge("ask_budget", "receive_budget")
-    graph.add_edge("receive_budget", "validate_information")
-
-    graph.add_edge("ask_budget_frequency", "receive_budget_frequency")
-    graph.add_edge("receive_budget_frequency", "validate_information")
+    graph.add_edge("generate_questions", "ask_question")
+    graph.add_edge("ask_question", "receive_answer")
+    graph.add_conditional_edges(
+        "receive_answer", 
+        are_all_questions_answered, 
+        {
+            "Yes": "parse_answers", 
+            "No": "ask_question"
+        })
+    graph.add_edge("parse_answers", "validate_information")
 
     graph.add_edge("save_to_db", "greet_and_ask")
     graph.add_edge("give_up", END)

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 import json
 
 from models.models import (
-    Expense, RecurringExpense, ScheduledExpense, ExpenseRecord
+    Expense,
 )
 from config import settings
 
@@ -376,42 +376,20 @@ class ExpenseService:
     
     # ==================== Recurring Expenses Helper Methods ====================
     
-    def get_due_recurring_expenses(
+    def get_due_expenses(
         self,
         user_id: str
-    ) -> List[RecurringExpense]:
+    ) -> List[Expense]:
         """
         Get recurring expenses that are due today or overdue
         
         Returns:
-            List of due recurring expenses
+            List of due expenses
         """
         
-        return self.db.query(RecurringExpense).filter(
-            RecurringExpense.user_id == user_id,
-            RecurringExpense.is_active == True,
-            RecurringExpense.next_due_date <= datetime.now()
-        ).all()
-    
-    # ==================== Scheduled Expenses Helper Methods ====================
-    
-    def get_due_scheduled_expenses(
-        self,
-        user_id: str
-    ) -> List[ScheduledExpense]:
-        """
-        Get scheduled expenses that are due today
-        
-        Returns:
-            List of scheduled expenses due today
-        """
-        
-        today = date.today()
-        
-        return self.db.query(ScheduledExpense).filter(
-            ScheduledExpense.user_id == user_id,
-            ScheduledExpense.is_paid == False,
-            ScheduledExpense.due_date <= today
+        return self.db.query(Expense).filter(
+            Expense.user_id == user_id,
+            Expense.next_due_date <= datetime.now()
         ).all()
     
     # ==================== Bulk Operations ====================

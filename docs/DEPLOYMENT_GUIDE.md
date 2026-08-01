@@ -34,7 +34,7 @@ pip install -r requirements.txt
 # Create .env file
 cat > .env << EOF
 DEBUG=False
-DATABASE_URL=postgresql://appuser:password@localhost:5432/expense_tracker
+DATABASE_URL=postgresql://appuser:password@localhost:5432/dailyassist
 JWT_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
 OPENAI_API_KEY=your_openai_key
 ONESIGNAL_API_KEY=your_onesignal_key
@@ -51,13 +51,13 @@ chmod 600 .env
 sudo -u postgres psql
 
 # Create database and user
-CREATE DATABASE expense_tracker;
+CREATE DATABASE dailyassist;
 CREATE USER appuser WITH PASSWORD 'secure_password';
 ALTER ROLE appuser SET client_encoding TO 'utf8';
 ALTER ROLE appuser SET default_transaction_isolation TO 'read committed';
 ALTER ROLE appuser SET default_transaction_deferrable TO ON;
 ALTER ROLE appuser SET default_transaction_level TO 'read committed';
-GRANT ALL PRIVILEGES ON DATABASE expense_tracker TO appuser;
+GRANT ALL PRIVILEGES ON DATABASE dailyassist TO appuser;
 \q
 
 # Run migrations
@@ -110,7 +110,7 @@ sudo journalctl -u expense-tracker -f
 Create `/etc/nginx/sites-available/expense-tracker`:
 
 ```nginx
-upstream expense_tracker {
+upstream dailyassist {
     server 127.0.0.1:8000;
 }
 
@@ -122,7 +122,7 @@ server {
     client_max_body_size 10M;
 
     location / {
-        proxy_pass http://expense_tracker;
+        proxy_pass http://dailyassist;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -137,7 +137,7 @@ server {
     # Health check endpoint
     location /health {
         access_log off;
-        proxy_pass http://expense_tracker;
+        proxy_pass http://dailyassist;
     }
 }
 ```
@@ -171,7 +171,7 @@ curl http://127.0.0.1:8000/health
 sudo journalctl -u expense-tracker -f
 
 # Check database connection
-psql -U appuser -d expense_tracker -c "SELECT COUNT(*) FROM users;"
+psql -U appuser -d dailyassist -c "SELECT COUNT(*) FROM users;"
 
 # Monitor server resources
 htop
@@ -184,7 +184,7 @@ htop
 #!/bin/bash
 
 BACKUP_DIR="/home/appuser/backups"
-DB_NAME="expense_tracker"
+DB_NAME="dailyassist"
 DB_USER="appuser"
 DATE=$(date +%Y%m%d_%H%M%S)
 
@@ -220,6 +220,7 @@ eas build --platform ios --local
 ```
 
 Configure in `app.json`:
+
 ```json
 {
   "build": {
@@ -251,6 +252,7 @@ eas submit --platform android --latest
 ```
 
 Configure in `app.json`:
+
 ```json
 {
   "android": {
@@ -414,13 +416,13 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", 
 ### Docker Compose
 
 ```yaml
-version: '3.8'
+version: "3.8"
 
 services:
   db:
     image: postgres:15
     environment:
-      POSTGRES_DB: expense_tracker
+      POSTGRES_DB: dailyassist
       POSTGRES_USER: appuser
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
@@ -436,7 +438,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql://appuser:${DB_PASSWORD}@db:5432/expense_tracker
+      DATABASE_URL: postgresql://appuser:${DB_PASSWORD}@db:5432/dailyassist
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
     depends_on:
@@ -461,6 +463,7 @@ volumes:
 ```
 
 Deploy with:
+
 ```bash
 docker-compose up -d
 docker-compose logs -f api
@@ -495,7 +498,7 @@ sudo journalctl -u expense-tracker -n 50
 sudo tail -f /var/log/nginx/error.log
 
 # Check database connection
-psql -U appuser -d expense_tracker -c "SELECT version();"
+psql -U appuser -d dailyassist -c "SELECT version();"
 
 # Restart services
 sudo systemctl restart expense-tracker

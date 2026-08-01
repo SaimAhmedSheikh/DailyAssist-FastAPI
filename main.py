@@ -1,6 +1,6 @@
 # main.py - FastAPI Application Entry Point
 
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Response
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
@@ -10,7 +10,7 @@ from routers.auth import get_current_user
 from config import settings
 from database import engine, SessionLocal, Base
 from models.models import User
-from routers import expenses, recurring, scheduled, auth, users, sessions
+from routers import expenses, auth, users, sessions, expense_agent
 from services.scheduler_service import SchedulerService
 from services.notification_service import NotificationService
 from services.agents.qa_agent import QuesAnsAgentService
@@ -23,6 +23,8 @@ from services.expense_assistant import build_graph, StateGraph
 from langgraph.types import Command
 from langchain_core.runnables import RunnableConfig
 
+from services.speech.google_tts import synthesize
+from services.agents.expense_collector_agent import init_expense_agent
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -38,17 +40,15 @@ pool: AsyncConnectionPool[AsyncConnection[DictRow]] = AsyncConnectionPool(
     kwargs={"autocommit": True, "row_factory": dict_row},
     open=False,  # explicit open in lifespan, avoids opening before an event loop exists
 )
-compiled_graph = None  # built during lifespan startup, once the pool + checkpointer are ready
  
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # STARTUP
     logger.info("Initializing checkpoint schema...")
-    global compiled_graph
     await pool.open()
     checkpointer = AsyncPostgresSaver(pool)
     await checkpointer.setup()  # creates checkpoint tables once, idempotent
-    compiled_graph = build_graph(checkpointer)
+    await init_expense_agent(app, checkpointer)
 
     db = SessionLocal()
     
@@ -77,8 +77,8 @@ async def lifespan(app: FastAPI):
 
 # Create FastAPI app
 app = FastAPI(
-    title="Expense Tracker API",
-    description="AI-powered expense tracking with recurring & scheduled expenses",
+    title="DailyAssist AI",
+    description="AI-powered daily assistant for managing expenses, schedules, and notifications.",
     version="1.0.0",
     lifespan=lifespan
 )
@@ -104,9 +104,8 @@ def get_db():
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(expenses.router)
-app.include_router(recurring.router)
-app.include_router(scheduled.router)
 app.include_router(sessions.router)
+app.include_router(expense_agent.router)
 
 # Health check endpoint
 @app.get("/health")
@@ -121,7 +120,7 @@ async def health_check():
 @app.get("/")
 async def root():
     return {
-        "message": "Welcome to Expense Tracker API",
+        "message": "Welcome to DailyAssist AI",
         "version": "1.0.0",
         "docs": "/docs",
         "features": [
@@ -133,43 +132,56 @@ async def root():
         ]
     }
 
-@app.post("/api/chat/{chat_id}")
-async def chat(
-    chat_id: str,     
-    current_user: User = Depends(get_current_user),
-    message: Optional[str] = None
-):
-    if Command is None or StateGraph is None:
-        fallback_reply = "Expense assistant is currently unavailable."
-        if message:
-            fallback_reply = f"Thanks! I received: {message}"
-        return {"error": fallback_reply, "done": True}
 
-    if compiled_graph is None:
-        return {"error": "Expense assistant is still starting up. Please try again in a moment.", "done": False}
+# async def chat(
+#     chat_id: str,     
+#     current_user: User = Depends(get_current_user),
+#     message: Optional[str] = None
+# ):
+#     if Command is None or StateGraph is None:
+#         fallback_reply = "Expense assistant is currently unavailable."
+#         if message:
+#             fallback_reply = f"Thanks! I received: {message}"
+#         return {"error": fallback_reply, "done": True}
 
-    logger.info(f"Received message for chat_id {chat_id}: {message}")
-    if message is None or message.strip() == "":
-        return {"error": "Sorry, I couldn't receive your message.", "done": False}
+#     if expense_agent is None:
+#         return {"error": "Expense assistant is still starting up. Please try again in a moment.", "done": False}
 
-    config: RunnableConfig = {"configurable": {"thread_id": chat_id}}
+#     logger.info(f"Received message for chat_id {chat_id}: {message}")
+#     if message is None or message.strip() == "":
+#         return {"error": "Sorry, I couldn't receive your message.", "done": False}
 
-    snapshot = await compiled_graph.aget_state(config)
-    result = None
+#     config: RunnableConfig = {"configurable": {"thread_id": chat_id}}
 
-    if snapshot.next:
-        result = await compiled_graph.ainvoke(Command(resume=message), config=config)
-    else:
-        result = await compiled_graph.ainvoke({"user_id": current_user.id}, config=config)
-    if result is None:
-        return {"error": "Sorry, I couldn't process that.", "done": True}
-    else:
-        return {
-            "reply": result.get("last_bot_message", ""), 
-            "possible_answers": result.get("possible_answers",[]), 
-            "done": bool(result.get("done", False))
-        }
+#     snapshot = await compiled_graph.aget_state(config)
+#     result = None
 
+#     if snapshot.next:
+#         result = await compiled_graph.ainvoke(Command(resume=message), config=config)
+#     else:
+#         result = await compiled_graph.ainvoke({"user_id": current_user.id}, config=config)
+#     if result is None:
+#         return {"error": "Sorry, I couldn't process that.", "done": True}
+#     else:
+#         return {
+#             "reply": result.get("last_bot_message", ""), 
+#             "possible_answers": result.get("possible_answers",[]), 
+#             "done": bool(result.get("done", False))
+#         }
+
+@app.post("/api/tts")
+async def tts(request: dict):
+
+    audio = synthesize(
+        text=request["text"],
+        language_code=request.get("language", "en-US"),
+        voice_name=request.get("voice", "en-US-Neural2-F")
+    )
+
+    return Response(
+        content=audio,
+        media_type="audio/mpeg"
+    )
 # Error handlers
 @app.exception_handler(ValueError)
 async def value_error_handler(request, exc):

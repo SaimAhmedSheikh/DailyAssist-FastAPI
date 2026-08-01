@@ -6,6 +6,7 @@ from langchain_core.prompts import PromptTemplate
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, SecretStr
 from config import settings
+from utils.resolve_date import resolve_date
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +14,6 @@ class ExpenseData(BaseModel):
     title: str = Field(..., description="Expense name")
     amount: float = Field(..., description="Expense amount in PKR")
     category: str = Field(..., description="Category: Food, Transport, Bills, etc.", examples=settings.EXPENSE_CATEGORIES)
-    expense_type: str = Field(..., description="Expense Type: one_time, recurring or scheduled")
     frequency: str = Field(..., description="Frequency of expense", examples=settings.RECURRING_FREQUENCIES)
     due_date: str = Field(..., description="Scheduled date of expense in YYYY-MM-DD format")
     notes: str = Field(default="", description="Additional notes")
@@ -54,7 +54,7 @@ class QuesAnsAgentService:
     
     async def generate_expense_questions(
         self,
-        context: Dict,
+        context: str,
         user_name: str = "User"
     ) -> List[Dict]:
         """
@@ -62,52 +62,41 @@ class QuesAnsAgentService:
         
         Args:
             context: Dictionary containing:
-                - recurring_expenses: List of pending recurring expenses
-                - scheduled_expenses: List of pending scheduled expenses
-                - total_pending_amount: Total amount pending
-                - recurring_count: Number of recurring expenses
-                - scheduled_count: Number of scheduled expenses
+                - expenses: List of pending expenses
             user_name: User's name for personalization
         
         Returns:
             List of generated questions with metadata
         """
         
-        try:
-            # Convert context to formatted string
-            context_str = self._format_context_for_llm(context)
-            
+        try:            
             # Create prompt for question generation
             prompt = f"""
 You are a friendly expense tracking assistant. Generate natural, friendly, and concise questions about these pending expenses.
 
-{context_str}
+{context}
 
 Each question should:
 - Be simple and easy to understand
 - Be answerable with yes/no
 - Be personalized and empathetic
-- Clearly state the amount
-- Focus on encouraging timely payment
+
+INSTRUCTIONS:
+- If the expense is recurring and is_fixed_amount is False, DO NOT include the amount in the question. Only include the amount if is_fixed_amount is True.
+- If the expense is not recurring and next_due is set, include the amount and next_due date in the question.
 
 Return as JSON only (no extra text):
 [
   {{
     "id": "unique_id",
     "expense_id": "expense_id",
-    "expense_type": "recurring" or "scheduled",
     "question": "Question text",
-    "amount": amount,
-    "category": "category",
     "order": 0
   }}
 ]
 """
             
-            # Call LLM
-            from langchain.prompts import PromptTemplate as LP
-            from langchain.output_parsers import JsonOutputParser
-            
+            # Call LLM            
             response = await self.llm.ainvoke(prompt)
             
             # Parse response
@@ -120,29 +109,7 @@ Return as JSON only (no extra text):
         except Exception as e:
             logger.error(f"Error generating questions: {e}")
             raise
-    
-    def _format_context_for_llm(self, context: Dict) -> str:
-        """Format expense context for LLM prompt"""
         
-        recurring_title = "Pending Recurring Expenses (Bills):"
-        scheduled_title = "Scheduled Payments:"
-        
-        formatted = ""
-        
-        # Recurring expenses
-        if context.get("recurring_expenses"):
-            formatted += f"\n{recurring_title}\n"
-            for exp in context["recurring_expenses"]:
-                formatted += f"{exp['id']}, {exp['title']}, PKR {exp['amount']}, {exp['category']}\n"
-        
-        # Scheduled expenses
-        if context.get("scheduled_expenses"):
-            formatted += f"\n{scheduled_title}\n"
-            for exp in context["scheduled_expenses"]:
-                formatted += f"{exp['id']}, {exp['title']}, PKR {exp['amount']}, {exp['category']}\n"
-                
-        return formatted
-    
     def _parse_questions_response(self, response: str) -> List[Dict]:
         """Parse LLM response into question objects"""
         
@@ -164,10 +131,7 @@ Return as JSON only (no extra text):
                 enriched.append({
                     "id": q.get("id", f"q_{i}"),
                     "expense_id": q.get("expense_id"),
-                    "expense_type": q.get("expense_type"),
                     "question": q.get("question"),
-                    "amount": q.get("amount"),
-                    "category": q.get("category"),
                     "order": q.get("order", i),
                     "is_answered": False
                 })
@@ -202,6 +166,7 @@ Analyse this question-answer session and extract information as per the instruct
                 
 If there is something other than 'yes' or 'no', include it in the notes.
 If any amount mentioned in the answer, include it in JSON output as 'amount_paid'.
+ 
 Return as JSON only (no extra text):
 [
   {{
@@ -209,11 +174,13 @@ Return as JSON only (no extra text):
     "question_text": "Text of the question",
     "answer": True or False (True = yes (paid), False = no (skip)),
     "amount_paid": amount if any else 0,
+    "paid_date": "any date expression in answer or null",
     "notes": "answer notes if any",
     "is_answered": Whether answered (True/False)
   }}
 ]
 """
+
             response = await self.llm.ainvoke(prompt)
             
             # Parse response
@@ -245,11 +212,19 @@ Return as JSON only (no extra text):
             # Validate and enrich questions
             enriched = []
             for i, q in enumerate(questions):
+                paid_date = None
+                if q.get("paid_date"):
+                    try:
+                        paid_date = resolve_date(q.get("paid_date"))
+                    except Exception as e:
+                        logger.warning(f"Could not resolve paid_date '{q.get('paid_date')}' for question_id {q.get('question_id')}: {e}")
+                        paid_date = None
                 enriched.append({
                     "question_id": q.get("question_id", ""),
                     "question_text": q.get("question_text", ""),
                     "answer": q.get("answer", False),
                     "amount_paid": q.get("amount_paid", 0),
+                    "paid_date": paid_date,
                     "notes": q.get("notes", ""),
                     "is_answered": q.get("is_answered", False)
                 })

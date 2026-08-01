@@ -67,30 +67,32 @@ A complete expense tracking application that combines AI, push notifications, an
 
 ## Key Technologies
 
-| Component | Technology | Why? |
-|-----------|-----------|------|
-| Mobile App | Expo (React Native) | Cross-platform (iOS/Android), Rapid development, JS-based |
-| Backend | FastAPI | Fast, modern, async support, excellent for AI integration |
-| Database | PostgreSQL | Reliable, ACID compliant, great for complex queries |
-| AI/LLM | OpenAI / Claude | State-of-the-art NLP for expense parsing |
-| Scheduling | APScheduler | Lightweight, in-process task scheduling |
-| Push Notifications | OneSignal / FCM | Reliable delivery, good for both iOS/Android |
-| Deployment | AWS EC2 / DigitalOcean | Scalable, cost-effective hosting |
+| Component          | Technology             | Why?                                                      |
+| ------------------ | ---------------------- | --------------------------------------------------------- |
+| Mobile App         | Expo (React Native)    | Cross-platform (iOS/Android), Rapid development, JS-based |
+| Backend            | FastAPI                | Fast, modern, async support, excellent for AI integration |
+| Database           | PostgreSQL             | Reliable, ACID compliant, great for complex queries       |
+| AI/LLM             | OpenAI / Claude        | State-of-the-art NLP for expense parsing                  |
+| Scheduling         | APScheduler            | Lightweight, in-process task scheduling                   |
+| Push Notifications | OneSignal / FCM        | Reliable delivery, good for both iOS/Android              |
+| Deployment         | AWS EC2 / DigitalOcean | Scalable, cost-effective hosting                          |
 
 ---
 
 ## User Journey
 
 ### Day 1: Setup
+
 1. Download Expo app → Open expense tracker
 2. Sign up with email/password
 3. Select preferred language (Urdu/English)
 4. Allow push notifications
 
 ### Daily Workflow
+
 1. **Morning @ 9 AM**: App sends push notification if expense is due
 2. **User Action**: Click notification → App opens
-3. **Add Expense**: 
+3. **Add Expense**:
    - Voice: "میں نے 1000 روپے کھانے پر خرچ کیے" (I spent 1000 on food)
    - Or text input
 4. **AI Processing**: Extracts → title, amount, category
@@ -98,6 +100,7 @@ A complete expense tracking application that combines AI, push notifications, an
 6. **Confirmation**: Visual feedback
 
 ### Weekly: View Spending
+
 - Open "View Expenses" tab
 - See expenses grouped by category
 - Check spending trends
@@ -183,24 +186,28 @@ PUT    /api/notifications/{id}/read         # Mark as read
 ## Key Technical Decisions
 
 ### 1. Why FastAPI over Django/Flask?
+
 - ✅ Async support (better performance)
 - ✅ Built-in data validation (Pydantic)
 - ✅ Auto-generated API documentation
 - ✅ Excellent for AI/LLM integrations
 
 ### 2. Why Expo over Native iOS/Android?
+
 - ✅ Write once, run on iOS/Android
 - ✅ Hot reload during development
 - ✅ Large community and libraries
 - ✅ Easier to find developers
 
 ### 3. Why PostgreSQL over MongoDB?
+
 - ✅ ACID compliance (financial data integrity)
 - ✅ Complex queries (analytics)
 - ✅ Foreign key relationships (expenses → users)
 - ✅ Better for structured data
 
 ### 4. Why OpenAI/Claude over local NLP?
+
 - ✅ Better accuracy for natural language
 - ✅ Supports multiple languages (Urdu/English)
 - ✅ Handles edge cases better
@@ -250,18 +257,21 @@ PUT    /api/notifications/{id}/read         # Mark as read
 ## Development Timeline
 
 ### Week 1-2: Foundation
+
 - [ ] FastAPI + PostgreSQL setup
 - [ ] Database schema & migrations
 - [ ] JWT authentication
 - [ ] Basic CRUD endpoints
 
 ### Week 3-4: AI Integration
+
 - [ ] OpenAI/Claude integration
 - [ ] Expense parsing logic
 - [ ] Multi-language support
 - [ ] Error handling
 
 ### Week 5-6: Mobile App
+
 - [ ] Expo project setup
 - [ ] Login/Register screens
 - [ ] Expense add screen (voice + text)
@@ -269,6 +279,7 @@ PUT    /api/notifications/{id}/read         # Mark as read
 - [ ] API integration
 
 ### Week 7-8: Advanced Features
+
 - [ ] Scheduler job setup
 - [ ] Push notifications
 - [ ] Analytics/trends
@@ -278,16 +289,16 @@ PUT    /api/notifications/{id}/read         # Mark as read
 
 ## Cost Estimation (Monthly)
 
-| Component | Provider | Cost | Notes |
-|-----------|----------|------|-------|
-| **Server** | DigitalOcean | $5-12 | Droplet, scales as needed |
-| **Database** | AWS RDS | $10-30 | Managed PostgreSQL |
-| **Push Notifications** | OneSignal | Free-$15 | Based on volume |
-| **LLM API** | OpenAI | $0-100 | Based on usage (~$0.01 per expense) |
-| **Storage** | AWS S3 | $1-5 | For backups |
-| **Domain** | Namecheap | $10/year | .com domain |
-| **Monitoring** | Sentry Free | Free | Error tracking |
-| **Total** | | **$27-72** | Very affordable |
+| Component              | Provider     | Cost       | Notes                               |
+| ---------------------- | ------------ | ---------- | ----------------------------------- |
+| **Server**             | DigitalOcean | $5-12      | Droplet, scales as needed           |
+| **Database**           | AWS RDS      | $10-30     | Managed PostgreSQL                  |
+| **Push Notifications** | OneSignal    | Free-$15   | Based on volume                     |
+| **LLM API**            | OpenAI       | $0-100     | Based on usage (~$0.01 per expense) |
+| **Storage**            | AWS S3       | $1-5       | For backups                         |
+| **Domain**             | Namecheap    | $10/year   | .com domain                         |
+| **Monitoring**         | Sentry Free  | Free       | Error tracking                      |
+| **Total**              |              | **$27-72** | Very affordable                     |
 
 ---
 
@@ -305,17 +316,20 @@ PUT    /api/notifications/{id}/read         # Mark as read
 ## Growth Potential
 
 ### Phase 1 (Current)
+
 - Individual expense tracking
 - Recurring/scheduled expenses
 - Basic analytics
 
 ### Phase 2 (Future)
+
 - Budget management
 - Family sharing (split expenses)
 - Investment tracking
 - Receipt OCR
 
 ### Phase 3 (Long-term)
+
 - WhatsApp integration (Pakistan)
 - JazzCash/EasyPaisa integration
 - AI-powered financial advice
@@ -326,6 +340,7 @@ PUT    /api/notifications/{id}/read         # Mark as read
 ## Security Considerations
 
 ✅ **Implemented**
+
 - JWT token-based authentication
 - Password hashing (bcrypt)
 - HTTPS/SSL encryption
@@ -334,6 +349,7 @@ PUT    /api/notifications/{id}/read         # Mark as read
 - SQL injection prevention (SQLAlchemy)
 
 ⚠️ **To Implement**
+
 - Rate limiting on APIs
 - 2FA support
 - Data encryption at rest
@@ -345,6 +361,7 @@ PUT    /api/notifications/{id}/read         # Mark as read
 ## Success Metrics
 
 Track these KPIs:
+
 - **User Acquisition**: New users per week
 - **Retention**: % of users active after 7/30 days
 - **Daily Active Users (DAU)**: Active users per day
@@ -403,7 +420,7 @@ Good luck! 🚀
 
 ## Document References
 
-- [Implementation Guide](./expense_tracker_implementation.md)
+- [Implementation Guide](./dailyassist_implementation.md)
 - [Deployment Guide](./DEPLOYMENT_GUIDE.md)
 - [API Examples](./API_EXAMPLES.md)
 - [Quick Start Checklist](./QUICK_START_CHECKLIST.md)

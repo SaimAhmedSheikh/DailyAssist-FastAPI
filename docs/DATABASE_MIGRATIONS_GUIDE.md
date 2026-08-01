@@ -3,6 +3,7 @@
 ## What is Alembic?
 
 Alembic is a lightweight database migration tool for SQLAlchemy. It tracks changes to your database schema and allows you to:
+
 - Create database schemas incrementally
 - Roll back changes
 - Apply migrations in development, staging, and production
@@ -26,6 +27,7 @@ alembic init alembic
 ```
 
 This creates an `alembic/` directory with:
+
 ```
 alembic/
 ├── env.py              # Migration environment configuration
@@ -54,7 +56,7 @@ target_metadata = Base.metadata
 
 ```ini
 # Find the sqlalchemy.url line and update it:
-sqlalchemy.url = postgresql://user:password@localhost:5432/expense_tracker
+sqlalchemy.url = postgresql://user:password@localhost:5432/dailyassist
 
 # Or better - use environment variable:
 sqlalchemy.url = driver://user:pass@localhost/dbname
@@ -92,7 +94,7 @@ import uuid
 
 class Budget(Base):
     __tablename__ = "budgets"
-    
+
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     category = Column(String(100), nullable=False)
@@ -118,6 +120,7 @@ alembic revision --autogenerate -m "Add budgets table"
 ```
 
 This creates a new migration file in `alembic/versions/` with a name like:
+
 ```
 001_add_budgets_table.py
 ```
@@ -179,7 +182,7 @@ alembic upgrade head
 
 ```bash
 # Connect to your database and verify the new table
-psql -U user -d expense_tracker -c "\dt"
+psql -U user -d dailyassist -c "\dt"
 
 # You should see the new 'budgets' table
 ```
@@ -195,9 +198,9 @@ In `models/user.py`, add a new field:
 ```python
 class User(Base):
     __tablename__ = "users"
-    
+
     # ... existing fields ...
-    
+
     # Add new field
     last_login = Column(DateTime, nullable=True)
 ```
@@ -369,6 +372,7 @@ alembic revision --autogenerate -m "update"
 ### 4. Keep Migration Files Small
 
 One logical change per migration:
+
 ```bash
 # Good: One migration for one feature
 alembic revision --autogenerate -m "Add budgets table"
@@ -381,6 +385,7 @@ alembic revision --autogenerate -m "Add budgets and alerts and notifications"
 ### 5. Never Edit Production Database Manually
 
 Always use migrations:
+
 ```bash
 # ✅ Correct
 alembic upgrade head  # On production
@@ -428,6 +433,7 @@ def downgrade() -> None:
 ```
 
 Then apply:
+
 ```bash
 alembic upgrade head
 ```
@@ -466,7 +472,7 @@ python main.py       # Test the app
 
 ```bash
 # Backup database first!
-pg_dump expense_tracker > backup_$(date +%Y%m%d_%H%M%S).sql
+pg_dump dailyassist > backup_$(date +%Y%m%d_%H%M%S).sql
 
 # Deploy
 git pull
@@ -488,7 +494,7 @@ alembic current
 alembic upgrade head
 ```
 
-### Problem: "Constraint 'fk_...' already exists"
+### Problem: "Constraint 'fk\_...' already exists"
 
 This happens when creating duplicate constraints. Solution:
 
@@ -562,7 +568,7 @@ Key settings in `alembic.ini`:
 
 ```ini
 # Database URL
-sqlalchemy.url = postgresql://user:password@localhost/expense_tracker
+sqlalchemy.url = postgresql://user:password@localhost/dailyassist
 
 # Version location (where migration files go)
 version_locations = alembic/versions
@@ -593,7 +599,7 @@ import uuid
 
 class NotificationPreference(Base):
     __tablename__ = "notification_preferences"
-    
+
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     email_on_due = Column(Boolean, default=True)
@@ -616,7 +622,7 @@ cat alembic/versions/*notification_preferences*.py
 alembic upgrade head
 
 # 6. Verify table was created
-psql -U user -d expense_tracker -c "SELECT * FROM notification_preferences;"
+psql -U user -d dailyassist -c "SELECT * FROM notification_preferences;"
 
 # 7. Commit
 git add models/notification_preference.py alembic/versions/

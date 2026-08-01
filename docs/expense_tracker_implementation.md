@@ -928,7 +928,7 @@ const styles = StyleSheet.create({
 3. **Set up environment variables (.env):**
 
    ```
-   DATABASE_URL=postgresql://user:password@localhost/expense_tracker
+   DATABASE_URL=postgresql://user:password@localhost/dailyassist
    OPENAI_API_KEY=your_openai_key
    ONESIGNAL_API_KEY=your_onesignal_key
    JWT_SECRET_KEY=your_jwt_secret

@@ -5,11 +5,14 @@ import logging
 import uuid
 from datetime import datetime, date, timezone
 
-from models.models import User, RecurringExpense, ScheduledExpense, ExpenseQuestion, ExpenseSession, ExpenseRecord
+from models.models import Expense, User, ExpenseQuestion, ExpenseSession, ExpenseSessionStatus
 from config import settings
 from services.agents.qa_agent import QuesAnsAgentService
 from services.notification_service import NotificationService
+from utils.next_due_date import next_due_date
+from utils.resolve_date import diff_days
 
+import json
 logger = logging.getLogger(__name__)
 
 
@@ -56,6 +59,7 @@ class SessionManager:
         question_id: str,
         answer: bool,
         amount_paid: float | None = None,
+        paid_date: str | None = None,
         notes: str | None = None,
     ) -> Dict:
         """
@@ -92,39 +96,24 @@ class SessionManager:
             
             # If user answered "yes", mark expense as paid
             if answer:
-                if question.expense_type == "recurring":
-                    expense = self.db.query(RecurringExpense).filter(
-                        RecurringExpense.id == question.expense_id
-                    ).first()
-                    
-                    if expense:
-                        # Calculate next due date
-                        from routers.recurring import calculate_next_due_date
-                        # Create expense record
-                        expense_record = ExpenseRecord(
-                            user_id=user_id,
-                            recurring_expense_id=expense.id,
-                            amount=amount_paid or expense.amount,
-                            paid_date=datetime.now(timezone.utc)
-                        )
-                        expense.last_paid_date = datetime.now(timezone.utc)
-                        expense.next_due_date = calculate_next_due_date(
+                expense = self.db.query(Expense).filter(
+                    Expense.id == question.expense_id
+                ).first()
+                
+                if expense:
+                    # Create expense record
+                    last_paid_date = datetime.fromisoformat(paid_date) if paid_date else datetime.now(timezone.utc)
+                    if expense.is_recurring and expense.frequency:
+                        expense.next_due_date = next_due_date(
                             expense.frequency,
-                            expense.frequency_day,
-                            expense.last_paid_date
+                            expense.frequency_day if expense.frequency_day else 1,
+                            last_paid_date
                         )
-                        self.db.add(expense_record)
-                        self.db.add(expense)
+                    else:
+                        expense.next_due_date = None  # For single/non-recurring expenses
+                    expense.last_paid_date = last_paid_date
+                    self.db.add(expense)
 
-                elif question.expense_type == "scheduled":
-                    expense = self.db.query(ScheduledExpense).filter(
-                        ScheduledExpense.id == question.expense_id
-                    ).first()
-                    
-                    if expense:
-                        expense.is_paid = True
-                        expense.paid_date = datetime.now(timezone.utc)
-                        
             return {
                 "id": question.id,
                 "text": question.question_text,
@@ -168,7 +157,7 @@ class SessionManager:
             ).first()
             
             if session:
-                session.status = "skipped"
+                session.status = ExpenseSessionStatus.SKIPPED
                 self.db.commit()
                 
                 return {"status": "success", "message": "Session skipped"}
@@ -190,24 +179,20 @@ class SessionManager:
         4. Send notification
         """
         
-        # Get pending recurring expenses
-        pending_recurring = self._get_due_recurring_expenses(user.id)
-        
-        # Get pending scheduled expenses
-        pending_scheduled = self._get_due_scheduled_expenses(user.id)
-        
+        # Get pending expenses
+        pending_expenses = self._get_due_expenses(user.id)
+                
         # If no pending expenses, skip
-        if not pending_recurring and not pending_scheduled:
+        if not pending_expenses:
             logger.info(f"No pending expenses for user {user.id}")
             return { "status": "no_pending_expenses" }
         
-        logger.info(f"User {user.id} has {len(pending_recurring)} recurring and {len(pending_scheduled)} scheduled expenses")
+        logger.info(f"User {user.id} has {len(pending_expenses)} pending expenses")
         
         # Generate questions via LLM
         questions = await self._generate_questions_via_llm(
             user,
-            pending_recurring,
-            pending_scheduled,
+            pending_expenses,
             qa_agent
         )
         
@@ -215,53 +200,40 @@ class SessionManager:
         session = await self._create_expense_session(
             user,
             questions,
-            pending_recurring,
-            pending_scheduled
+            pending_expenses,
         )
         
         # Send notification to user
         await self._send_expense_notification(
             user,
-            pending_recurring,
-            pending_scheduled,
-            session
+            expenses=pending_expenses,
+            session=session
         )
         
         logger.info(f"Processed expenses for user {user.id}, created session {session.id}")
 
         return {"session_id": session.id, "status": "session_created", "total_questions": len(questions)}
     
-    def _get_due_recurring_expenses(self, user_id: str) -> List[RecurringExpense]:
-        """Get all recurring expenses that are due today"""
+    def _get_due_expenses(self, user_id: str) -> List[Expense]:
+        """Get all expenses that are due today"""
         
         today = date.today()
         
-        recurring = self.db.query(RecurringExpense).filter(
-            RecurringExpense.user_id == user_id,
-            RecurringExpense.is_active == True,
-            RecurringExpense.next_due_date <= today
-        ).all()
+        expenses = self.db.query(Expense).filter(
+            Expense.user_id == user_id,
+            Expense.next_due_date >= today,
+            Expense.frequency != 'daily'  # Exclude daily expenses
+        ).order_by(Expense.next_due_date).all()
+
+        # Filter out expenses that have a difference less than 10 days from today 
+        expenses = [exp for exp in expenses if exp.next_due_date and diff_days(exp.next_due_date.isoformat(), today.isoformat()) <= 10]
         
-        return recurring
-    
-    def _get_due_scheduled_expenses(self, user_id: str) -> List[ScheduledExpense]:
-        """Get all scheduled expenses that are due today and not paid"""
+        return expenses
         
-        today = date.today()
-        
-        scheduled = self.db.query(ScheduledExpense).filter(
-            ScheduledExpense.user_id == user_id,
-            ScheduledExpense.is_paid == False,
-            ScheduledExpense.due_date <= today
-        ).all()
-        
-        return scheduled
-    
     async def _generate_questions_via_llm(
         self,
         user: User,
-        recurring_expenses: List[RecurringExpense],
-        scheduled_expenses: List[ScheduledExpense],
+        expenses: List[Expense],
         qa_agent: QuesAnsAgentService
     ) -> List[Dict]:
         """
@@ -269,8 +241,7 @@ class SessionManager:
         
         Args:
             user: User object
-            recurring_expenses: List of due recurring expenses
-            scheduled_expenses: List of due scheduled expenses
+            expenses: List of due expenses
         
         Returns:
             List of questions with metadata
@@ -278,14 +249,11 @@ class SessionManager:
         
         try:
             # Prepare context data for LLM
-            context = self._prepare_expense_context(
-                recurring_expenses,
-                scheduled_expenses
-            )
+            context = self._prepare_expense_context(expenses)
             
             # Call LLM service to generate questions
             questions = await qa_agent.generate_expense_questions(
-                context=context,
+                context=json.dumps(context),
                 user_name=user.full_name or "User"
             )
             
@@ -296,12 +264,19 @@ class SessionManager:
         except Exception as e:
             logger.error(f"Error generating questions via LLM: {e}")
             # Fallback: generate basic questions without LLM
-            return self._generate_fallback_questions(recurring_expenses, scheduled_expenses)
+            return [
+                {
+                    "id": str(uuid.uuid4()),
+                    "expense_id": exp.id,
+                    "question": f"Do you want to pay {exp.title} of amount PKR {exp.amount}?",
+                    "order": idx
+                }
+                for idx, exp in enumerate(expenses)
+            ]
     
     def _prepare_expense_context(
         self,
-        recurring_expenses: List[RecurringExpense],
-        scheduled_expenses: List[ScheduledExpense]
+        expenses: List[Expense]
     ) -> Dict:
         """
         Prepare expense data as context for LLM
@@ -310,80 +285,28 @@ class SessionManager:
         """
         
         context = {
-            "recurring_expenses": [
+            "expenses": [
                 {
                     "id": exp.id,
                     "title": exp.title,
                     "amount": exp.amount,
-                    "category": exp.category,
                     "frequency": exp.frequency,
+                    "is_recurring": exp.is_recurring,
+                    "is_fixed_amount": exp.is_fixed_amount,
                     "last_paid": exp.last_paid_date.isoformat() if exp.last_paid_date else None,
-                    "next_due": exp.next_due_date.isoformat() if exp.next_due_date else None
+                    "next_due": exp.next_due_date.isoformat() if exp.next_due_date else None,
                 }
-                for exp in recurring_expenses
-            ],
-            "scheduled_expenses": [
-                {
-                    "id": exp.id,
-                    "title": exp.title,
-                    "amount": exp.amount,
-                    "category": exp.category,
-                    "due_date": exp.due_date.isoformat(),
-                    "notes": exp.notes
-                }
-                for exp in scheduled_expenses
+                for exp in expenses
             ],
         }
         
         return context
     
-    def _generate_fallback_questions(
-        self,
-        recurring_expenses: List[RecurringExpense],
-        scheduled_expenses: List[ScheduledExpense]
-    ) -> List[Dict]:
-        """
-        Generate basic questions without LLM (fallback)
-        
-        Used if LLM service fails
-        """
-        
-        questions = []
-        
-        # Questions for recurring expenses
-        for expense in recurring_expenses:
-            questions.append({
-                "id": str(uuid.uuid4()),
-                "expense_id": expense.id,
-                "expense_type": "recurring",
-                "question": f"Have you paid the {expense.title} bill (PKR {expense.amount})?",
-                "amount": expense.amount,
-                "category": expense.category,
-                "order": len(questions),
-                "is_answered": False
-            })
-        
-        # Questions for scheduled expenses
-        for expense in scheduled_expenses:
-            questions.append({
-                "id": str(uuid.uuid4()),
-                "expense_id": expense.id,
-                "expense_type": "scheduled",
-                "question": f"Is the {expense.title} payment (PKR {expense.amount}) due today?",
-                "amount": expense.amount,
-                "category": expense.category,
-                "order": len(questions),
-                "is_answered": False
-            })
-        
-        return questions
-    
     async def _create_expense_session(
         self,
         user: User,
         questions: List[Dict],
-        recurring_expenses: List[RecurringExpense],
-        scheduled_expenses: List[ScheduledExpense]
+        expenses: List[Expense]
     ) -> 'ExpenseSession':
         """
         Create an expense session with questions for the user
@@ -391,8 +314,7 @@ class SessionManager:
         Args:
             user: User object
             questions: List of generated questions
-            recurring_expenses: Pending recurring expenses
-            scheduled_expenses: Pending scheduled expenses
+            expenses: Pending expenses
         
         Returns:
             Created ExpenseSession object
@@ -404,11 +326,10 @@ class SessionManager:
                 id=str(uuid.uuid4()),
                 user_id=user.id,
                 session_date=date.today(),
-                status="active",  # active, completed, skipped
+                status=ExpenseSessionStatus.ACTIVE,  # active, completed, skipped
                 total_questions=len(questions),
                 answered_questions=0,
-                total_pending_amount=sum(exp.amount for exp in recurring_expenses) + 
-                                    sum(exp.amount for exp in scheduled_expenses),
+                total_pending_amount=sum(exp.amount for exp in expenses),
                 created_at=datetime.now(timezone.utc)
             )
             
@@ -417,15 +338,19 @@ class SessionManager:
             
             # Create questions for this session
             for question_data in questions:
+                expense_id = question_data.get("expense_id")
+                expense = next((exp for exp in expenses if exp.id == expense_id), None)
+                if not expense:
+                    logger.warning(f"Expense with ID {expense_id} not found for question: {question_data.get('question')}")
+                    continue
                 question = ExpenseQuestion(
-                    id=question_data.get("id", str(uuid.uuid4())),
+                    id=str(uuid.uuid4()),
                     session_id=session.id,
                     user_id=user.id,
                     expense_id=question_data.get("expense_id"),
-                    expense_type=question_data.get("expense_type"),
+                    category=expense.category if expense else "Miscellaneous",
+                    amount=expense.amount if expense else 0,
                     question_text=question_data.get("question"),
-                    amount=question_data.get("amount"),
-                    category=question_data.get("category"),
                     question_order=question_data.get("order", 0),
                     is_answered=False,
                     created_at=datetime.now(timezone.utc)
@@ -447,17 +372,15 @@ class SessionManager:
     async def _send_expense_notification(
         self,
         user: User,
-        recurring_expenses: List[RecurringExpense],
-        scheduled_expenses: List[ScheduledExpense],
+        expenses: List[Expense],
         session: 'ExpenseSession'
-    ):
+    ):  
         """
         Send a single notification to user about pending expenses
         
         Args:
             user: User object
-            recurring_expenses: Pending recurring expenses
-            scheduled_expenses: Pending scheduled expenses
+            expenses: List of pending expenses
             session: Created expense session
         """
         
@@ -467,20 +390,15 @@ class SessionManager:
         
         try:
             # Calculate totals
-            total_recurring = sum(exp.amount for exp in recurring_expenses)
-            total_scheduled = sum(exp.amount for exp in scheduled_expenses)
-            total_amount = total_recurring + total_scheduled
+            total_amount = session.total_pending_amount
             
             # Build notification title and body
-            if recurring_expenses and scheduled_expenses:
+            if expenses:
                 title = "💰 Pending Expenses Today"
-                body = f"You have {len(recurring_expenses)} recurring and {len(scheduled_expenses)} scheduled expenses worth PKR {total_amount}. Tap to review."
-            elif recurring_expenses:
-                title = "📊 Recurring Bills Due"
-                body = f"{len(recurring_expenses)} bill(s) due today - PKR {total_recurring}. Tap to pay."
+                body = f"You have {session.total_questions} pending expenses worth PKR {total_amount}. Tap to review."
             else:
-                title = "📅 Scheduled Payment Due"
-                body = f"{len(scheduled_expenses)} payment(s) due today - PKR {total_scheduled}. Tap to pay."
+                title = "📅 No Pending Expenses"
+                body = "You have no pending expenses today."
             
             # Send notification
             notification_service = NotificationService()
@@ -491,8 +409,7 @@ class SessionManager:
                 data={
                     "type": "expense_session",
                     "session_id": str(session.id),
-                    "recurring_count": len(recurring_expenses),
-                    "scheduled_count": len(scheduled_expenses),
+                    "expense_count": len(expenses),
                     "total_amount": total_amount,
                     "action": "open_questions"
                 }

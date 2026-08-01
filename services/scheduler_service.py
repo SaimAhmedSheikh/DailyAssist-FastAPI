@@ -7,7 +7,7 @@ from typing import List, Dict
 import logging
 import pytz
 
-from models.models import User, RecurringExpense, ScheduledExpense, ExpenseQuestion, ExpenseSession, ExpenseRecord
+from models.models import User, ExpenseQuestion, ExpenseSession
 from config import settings
 from services.session_service import SessionManager
 from services.agents.qa_agent import QuesAnsAgentService

@@ -3,6 +3,7 @@
 ## Phase 1: MVP (4-6 weeks)
 
 ### Backend Setup ✓
+
 - [ ] Set up FastAPI project structure
 - [ ] Configure PostgreSQL database
 - [ ] Create SQLAlchemy models (Users, Expenses, Recurring, Scheduled)
@@ -10,6 +11,7 @@
 - [ ] Implement database migrations (Alembic)
 
 ### API Endpoints
+
 - [ ] `POST /api/auth/register` - User registration
 - [ ] `POST /api/auth/login` - User login
 - [ ] `POST /api/expenses/add` - Add expense (voice/text input)
@@ -20,12 +22,14 @@
 - [ ] `DELETE /api/expenses/{id}` - Delete expense
 
 ### AI Agent Integration
+
 - [ ] Set up OpenAI/Claude API integration
 - [ ] Create expense parsing logic (extract title, amount, category)
 - [ ] Add multi-language support (English & Urdu)
 - [ ] Handle various input formats and edge cases
 
 ### Scheduler & Notifications
+
 - [ ] Set up APScheduler for daily jobs
 - [ ] Implement daily check for due recurring expenses
 - [ ] Implement daily check for due scheduled expenses
@@ -34,6 +38,7 @@
 - [ ] Log all notifications
 
 ### Mobile App (Expo)
+
 - [ ] Set up Expo project with TypeScript
 - [ ] Create authentication screens (Login, Register)
 - [ ] Create home/dashboard screen
@@ -47,6 +52,7 @@
 - [ ] Add multi-language support (English & Urdu)
 
 ### Testing
+
 - [ ] Unit tests for AI parsing logic
 - [ ] Integration tests for API endpoints
 - [ ] Mobile app smoke tests
@@ -56,12 +62,14 @@
 ## Phase 2: Enhanced Features (2-3 weeks)
 
 ### Analytics & Reporting
+
 - [ ] `GET /api/expenses/summary` - Monthly spending summary
 - [ ] `GET /api/expenses/trends` - Spending trends over time
 - [ ] `GET /api/expenses/categories` - Breakdown by category
 - [ ] Add charts to mobile app (line chart, pie chart)
 
 ### Advanced Expense Management
+
 - [ ] `PUT /api/expenses/{id}` - Edit expense
 - [ ] `POST /api/expenses/bulk-add` - Bulk add expenses
 - [ ] `GET /api/expenses/export` - Export expenses (CSV/PDF)
@@ -71,12 +79,14 @@
   - [ ] Pause/resume recurring expenses
 
 ### Notifications Enhancement
+
 - [ ] Customizable notification preferences
 - [ ] Email notifications option
 - [ ] WhatsApp notifications (optional, for Pakistan market)
 - [ ] Notification history and analytics
 
 ### Mobile Improvements
+
 - [ ] Offline-first functionality (SQLite cache)
 - [ ] Sync on reconnect
 - [ ] Swipe actions for quick operations
@@ -88,24 +98,28 @@
 ## Phase 3: Premium Features (3-4 weeks)
 
 ### Budgeting
+
 - [ ] Set monthly budget by category
 - [ ] Budget alerts when approaching limit
 - [ ] Budget vs actual spending comparison
 - [ ] Year-over-year comparison
 
 ### Recurring Expense Management
+
 - [ ] Auto-pay scheduling (experimental)
 - [ ] Recurring expense templates
 - [ ] Quick-add buttons for frequently used expenses
 - [ ] Skip individual recurring payment option
 
 ### Data Management
+
 - [ ] Data backup and restore
 - [ ] Export full expense history
 - [ ] Cloud sync (Google Drive, OneDrive)
 - [ ] Import expenses from CSV
 
 ### Social Features (Optional)
+
 - [ ] Share expense reports with family
 - [ ] Collaborative budgeting (roommates, family)
 - [ ] Split expenses feature
@@ -115,12 +129,14 @@
 ## Phase 4: Optimization & Scale (2-3 weeks)
 
 ### Performance
+
 - [ ] Add Redis caching for frequently accessed data
 - [ ] Database query optimization
 - [ ] Add database indexes
 - [ ] Mobile app performance profiling
 
 ### DevOps
+
 - [ ] Docker containerization
 - [ ] CI/CD pipeline (GitHub Actions)
 - [ ] Automated testing
@@ -128,6 +144,7 @@
 - [ ] Auto-scaling setup
 
 ### Security
+
 - [ ] Security audit
 - [ ] Penetration testing
 - [ ] Add 2FA support (optional)
@@ -138,6 +155,7 @@
 ## Development Environment Setup
 
 ### Prerequisites
+
 ```bash
 # Required
 - Python 3.11+
@@ -154,6 +172,7 @@
 ### Quick Start
 
 #### 1. Backend
+
 ```bash
 # Clone repository
 git clone <repo-url>
@@ -165,7 +184,7 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
 # Setup database
-createdb expense_tracker
+createdb dailyassist
 alembic upgrade head
 
 # Create .env file
@@ -178,6 +197,7 @@ uvicorn main:app --reload
 ```
 
 #### 2. Mobile App
+
 ```bash
 # Clone repository
 cd expense-tracker-mobile
@@ -201,17 +221,17 @@ npm start
 
 ## Tech Stack Summary
 
-| Layer | Technology | Purpose |
-|-------|-----------|---------|
-| **Frontend** | Expo (React Native) | Cross-platform mobile app |
-| **Backend** | FastAPI | REST API server |
-| **Database** | PostgreSQL | Data storage |
-| **AI** | OpenAI / Claude | Natural language processing |
-| **Notifications** | OneSignal / FCM | Push notifications |
-| **Scheduling** | APScheduler | Daily scheduler jobs |
-| **Authentication** | JWT | Secure authentication |
-| **Language** | Python 3.11 | Backend language |
-| **Deployment** | AWS EC2 / DigitalOcean | Hosting |
+| Layer              | Technology             | Purpose                     |
+| ------------------ | ---------------------- | --------------------------- |
+| **Frontend**       | Expo (React Native)    | Cross-platform mobile app   |
+| **Backend**        | FastAPI                | REST API server             |
+| **Database**       | PostgreSQL             | Data storage                |
+| **AI**             | OpenAI / Claude        | Natural language processing |
+| **Notifications**  | OneSignal / FCM        | Push notifications          |
+| **Scheduling**     | APScheduler            | Daily scheduler jobs        |
+| **Authentication** | JWT                    | Secure authentication       |
+| **Language**       | Python 3.11            | Backend language            |
+| **Deployment**     | AWS EC2 / DigitalOcean | Hosting                     |
 
 ---
 
@@ -259,18 +279,21 @@ mobile/
 ## Important Considerations for Pakistan Market
 
 ### Language Support
+
 - [ ] Full Urdu support (RTL text direction)
 - [ ] Urdu keyboard support on mobile
 - [ ] Urdu voice input/output (speech-to-text)
 - [ ] Currency display in PKR with proper formatting
 
 ### Local Payment Integration
+
 - [ ] JazzCash integration (optional)
 - [ ] EasyPaisa integration (optional)
 - [ ] Bank transfer support (optional)
 - [ ] WhatsApp notifications for reminders
 
 ### Accessibility
+
 - [ ] RTL support in UI
 - [ ] Proper font support for Urdu
 - [ ] Voice output for accessibility
@@ -281,13 +304,17 @@ mobile/
 ## Common Issues & Solutions
 
 ### Issue: "ModuleNotFoundError: No module named 'openai'"
+
 **Solution:**
+
 ```bash
 pip install openai langchain
 ```
 
 ### Issue: Database connection refused
+
 **Solution:**
+
 ```bash
 # Check PostgreSQL is running
 sudo systemctl status postgresql
@@ -297,8 +324,10 @@ sudo systemctl start postgresql
 ```
 
 ### Issue: CORS errors on mobile app
+
 **Solution:**
 Update ALLOWED_ORIGINS in config.py:
+
 ```python
 ALLOWED_ORIGINS = [
     "http://localhost:19000",  # Expo development
@@ -308,7 +337,9 @@ ALLOWED_ORIGINS = [
 ```
 
 ### Issue: Voice input not working on mobile
+
 **Solution:**
+
 ```bash
 # Ensure permissions are set in app.json
 # Add to app.json:
@@ -325,19 +356,20 @@ ALLOWED_ORIGINS = [
 
 ## Performance Targets
 
-| Metric | Target | Notes |
-|--------|--------|-------|
-| API Response Time | < 200ms | 95th percentile |
-| Database Query | < 100ms | For list queries |
-| Mobile App Startup | < 3s | Cold start |
-| Notification Delivery | < 2s | After trigger |
-| Monthly Active Users | Unlimited | Should scale to 10k+ users |
+| Metric                | Target    | Notes                      |
+| --------------------- | --------- | -------------------------- |
+| API Response Time     | < 200ms   | 95th percentile            |
+| Database Query        | < 100ms   | For list queries           |
+| Mobile App Startup    | < 3s      | Cold start                 |
+| Notification Delivery | < 2s      | After trigger              |
+| Monthly Active Users  | Unlimited | Should scale to 10k+ users |
 
 ---
 
 ## Monitoring & Alerts
 
 Setup monitoring for:
+
 - [ ] API endpoint response times
 - [ ] Database connection pool usage
 - [ ] Scheduler job execution success/failure
@@ -346,6 +378,7 @@ Setup monitoring for:
 - [ ] User authentication attempts
 
 ### Recommended Tools
+
 - **Monitoring**: Prometheus + Grafana
 - **Logging**: ELK Stack or Sentry
 - **APM**: New Relic or Datadog
@@ -356,6 +389,7 @@ Setup monitoring for:
 ## Deployment Checklist
 
 ### Before Going Live
+
 - [ ] Environment variables configured
 - [ ] Database backups automated
 - [ ] HTTPS/SSL certificates installed
@@ -368,6 +402,7 @@ Setup monitoring for:
 - [ ] Regular backups tested
 
 ### Post-Deployment
+
 - [ ] Monitor error rates
 - [ ] Check performance metrics
 - [ ] Review user feedback
@@ -379,6 +414,7 @@ Setup monitoring for:
 ## Resources & Documentation
 
 ### Official Documentation
+
 - [FastAPI Docs](https://fastapi.tiangolo.com/)
 - [Expo Docs](https://docs.expo.dev/)
 - [SQLAlchemy ORM](https://docs.sqlalchemy.org/)
@@ -386,12 +422,14 @@ Setup monitoring for:
 - [PostgreSQL Docs](https://www.postgresql.org/docs/)
 
 ### Helpful Guides
+
 - [FastAPI + PostgreSQL Tutorial](https://www.digitalocean.com/community/tutorials/how-to-build-and-deploy-a-fastapi-application-to-aws-app-runner)
 - [Expo Tutorial](https://docs.expo.dev/tutorial/introduction/)
 - [LangChain Documentation](https://python.langchain.com/)
 - [APScheduler Guide](https://apscheduler.readthedocs.io/)
 
 ### Community
+
 - FastAPI Discord: https://discord.gg/VQjSZaeJmf
 - Expo Community: https://forums.expo.dev/
 - Stack Overflow tags: `fastapi`, `expo`, `react-native`
@@ -401,12 +439,14 @@ Setup monitoring for:
 ## Support & Contribution
 
 ### Getting Help
+
 1. Check the project documentation
 2. Search existing GitHub issues
 3. Post in community forums
 4. Create a detailed bug report
 
 ### Contributing
+
 - Fork the repository
 - Create a feature branch
 - Make changes with clear commit messages

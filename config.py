@@ -6,16 +6,20 @@ from typing import List
 
 load_dotenv()
 
+# os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = os.getenv(
+#     "GOOGLE_APPLICATION_CREDENTIALS", "secrets/serviceAccountKey.json"
+# )
+
 class Settings:
     # Application
-    APP_NAME: str = "Expense Tracker API"
+    APP_NAME: str = "DailyAssist AI"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = os.getenv("DEBUG", "False") == "True"
     
     # Database
     DATABASE_URL: str = os.getenv(
         "DATABASE_URL",
-        "postgresql://user:password@localhost:5432/expense_tracker"
+        "postgresql://user:password@localhost:5432/dailyassist"
     )
     
     # JWT
@@ -106,10 +110,10 @@ settings = Settings()
 """
 # Application
 DEBUG=True
-APP_NAME=Expense Tracker API
+APP_NAME=DailyAssist AI
 
 # Database
-DATABASE_URL=postgresql://postgres:password@localhost:5432/expense_tracker
+DATABASE_URL=postgresql://postgres:password@localhost:5432/dailyassist
 
 # JWT
 JWT_SECRET_KEY=your-super-secret-key-change-this-in-production
