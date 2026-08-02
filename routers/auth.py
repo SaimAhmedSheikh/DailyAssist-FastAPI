@@ -5,8 +5,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-import jwt
-from jwt import InvalidTokenError
+from jwt import InvalidTokenError, decode, encode, ExpiredSignatureError
 from pydantic import BaseModel, EmailStr
 import bcrypt
 
@@ -84,7 +83,7 @@ def create_access_token(
     
     to_encode.update({"exp": expire})
     
-    encoded_jwt = jwt.encode(
+    encoded_jwt = encode(
         to_encode,
         settings.JWT_SECRET_KEY,
         algorithm=settings.JWT_ALGORITHM
@@ -106,7 +105,7 @@ def create_refresh_token(
     
     to_encode.update({"exp": expire, "type": "refresh"})
     
-    encoded_jwt = jwt.encode(
+    encoded_jwt = encode(
         to_encode,
         settings.JWT_REFRESH_SECRET_KEY,
         algorithm=settings.JWT_ALGORITHM
@@ -123,7 +122,7 @@ def verify_refresh_token(token: str, db: Session) -> User:
     )
     
     try:
-        payload = jwt.decode(
+        payload = decode(
             token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM]
@@ -137,7 +136,7 @@ def verify_refresh_token(token: str, db: Session) -> User:
         if not isinstance(user_id, str):
             raise credential_exception
     
-    except jwt.ExpiredSignatureError:
+    except ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token has expired",
@@ -172,7 +171,7 @@ async def get_current_user(
     )
     
     try:
-        payload = jwt.decode(
+        payload = decode(
             token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM]
@@ -182,7 +181,7 @@ async def get_current_user(
         if not isinstance(user_id, str):
             raise credential_exception
     
-    except jwt.ExpiredSignatureError:
+    except ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has expired",
